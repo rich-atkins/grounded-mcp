@@ -117,3 +117,12 @@ def test_bad_review_days_refuses_to_start(monkeypatch):
     with pytest.raises(ValueError):
         Config.from_env()
 
+
+
+@pytest.mark.parametrize("v", VECTORS["split_vectors"], ids=lambda v: v["name"])
+def test_split_vectors(v, tmp_path):
+    # Section-splitting edge cases, shared with grounded-brain.
+    (tmp_path / v["path"]).write_text(v["input"], encoding="utf-8", newline="")
+    note = parse_note(tmp_path, tmp_path / v["path"])
+    assert [(s.citation_id, s.hash) for s in note.sections] == [
+        (s["citation_id"], s["hash"]) for s in v["sections"]]

@@ -112,7 +112,13 @@ def parse_note(vault_root: Path, file_path: Path) -> Note:
     rel = file_path.relative_to(vault_root).as_posix()
     fm, body, offset = _split_frontmatter(raw)
 
-    lines = body.splitlines()
+    # Split on "\n" only (grounded-hash/1). str.splitlines() also breaks on
+    # U+2028, form feed and other separators, which would give section hashes
+    # that grounded-brain, and the spec, don't. read_text() has already turned
+    # CRLF and lone CR into "\n".
+    lines = body.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
     sections: list[Section] = []
     cur_heading, cur_level, cur_start, cur_lines = "", 0, 1, []
 

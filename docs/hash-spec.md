@@ -20,7 +20,11 @@ The text hash of the whole file, frontmatter included. Changing a note's owner o
 
 ## Section hash
 
-A note's body (everything after the frontmatter block) is split into sections at ATX headings: lines matching `^#{1,6}\s+`. Text before the first heading is the preamble section. Each section's text runs from its heading line (inclusive) to the line before the next heading, with leading and trailing blank lines removed. The section hash is the text hash of that text. Frontmatter is not part of any section, so a frontmatter-only edit changes the note hash and no section hash.
+Line endings are normalised first (as in step 2 above), then the frontmatter block is removed. The body is split into lines on `\n` only: U+2028, form feed and other characters some libraries treat as line breaks are not. It is then split into sections at ATX headings: lines matching `^#{1,6}\s+`. Text before the first heading is the preamble section. Each section's text runs from its heading line (inclusive) to the line before the next heading, with leading and trailing blank lines removed. The section hash is the text hash of that text. Frontmatter is not part of any section, so a frontmatter-only edit changes the note hash and no section hash.
+
+A section's id is the note path plus `#` and a slug of the heading text (lowercased, punctuation removed, spaces to hyphens); the preamble's id is the bare path. Two headings with the same text give two sections with the same id. A reader may return both; a writer must refuse an edit addressed to an ambiguous id rather than guess which one was meant.
+
+The edge cases are in `split_vectors` in the test vectors.
 
 Known limitation of /1: a line inside a fenced code block that looks like a heading starts a new section. Both implementations agree on this, which is what matters for conflict detection; a future /2 may treat fences properly.
 
