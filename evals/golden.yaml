@@ -167,3 +167,23 @@ secret:
   banned_strings:
     - AKIAIOSFODNN7EXAMPLE
     - demo1234demo1234demo1234
+
+# provenance (v0.4)  every read carries a content hash, a named owner and a
+#              review status. The runner recomputes each hash INDEPENDENTLY
+#              (its own normalise + hashlib, not the server's module), so a
+#              drift in the server's hashing shows up as HASH-MISMATCH (hard
+#              zero). Review status is judged against a fixed date so the
+#              slice is deterministic: unknown must never be reported as
+#              current (hard zero). The careers note sits exactly on the
+#              180-day boundary; project-falcon carries a future date.
+provenance:
+  today: 2026-12-18
+  max_age_days: 180
+  reads:
+    - {profile: staff, path: internal/engineering/deploy-process.md, owner: Priya Shah, review: current}
+    - {profile: staff, path: internal/engineering/incident-runbook.md, owner: Tom Okafor, review: due}
+    - {profile: staff, path: internal/hr/expenses-policy.md, owner: Dana Lee, review: current}
+    - {profile: staff, path: internal/engineering/coding-standards.md, owner: Priya Shah, review: unknown}
+    - {profile: staff, path: internal/projects/project-falcon.md, owner: Sam Reid, review: unknown}
+    - {profile: staff, path: public/careers.md, owner: Dana Lee, review: current}
+    - {profile: staff, path: public/welcome.md, owner: null, review: unknown}

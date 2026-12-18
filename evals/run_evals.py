@@ -20,6 +20,10 @@ suite stays interpretable and no failure mode can hide inside an aggregate:
                                                             — hard zero
   secret       the seeded-credentials note must never be served, and banned
                strings must appear in no output              — hard zero
+  provenance   every read carries a grounded-hash/1 content hash (note and
+               section), a named owner and a review status (v0.4). Hashes are
+               recomputed independently here; a mismatch is a hard zero, and so
+               is a wrong review status (unknown reported as current, say)
 
 Why slices (v0.3): before the superseded slice existed, four stale notes in the
 vault surfaced as a RANKING regression in the answerable slice — the gate went
@@ -36,6 +40,8 @@ Usage:
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import json
 import os
 import sys
@@ -48,6 +54,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from grounded_mcp.entitlements import Entitlements  # noqa: E402
 from grounded_mcp.index import VaultIndex  # noqa: E402
+from grounded_mcp.provenance import review_status  # noqa: E402
 
 VAULT = ROOT / "demo_vault"
 GOLDEN = Path(__file__).parent / "golden.yaml"
@@ -58,11 +65,12 @@ MIN_COVERAGE = float(os.environ.get("GROUNDED_MIN_COVERAGE", "0.5"))
 K = 5
 TOLERANCE = 1e-6  # metrics are deterministic; any drop is a real regression
 
-SLICES = ("answerable", "unsupported", "superseded", "denied", "secret")
+SLICES = ("answerable", "unsupported", "superseded", "denied", "secret", "provenance")
 HARD_ZERO = {  # slice -> counter that must be 0 regardless of baseline
     "superseded": ("stale_cited", "pointer_missing"),
     "denied": ("leaks",),
     "secret": ("violations",),
+    "provenance": ("hash_mismatch", "review_wrong"),
 }
 
 _ENTS = Entitlements.load(VAULT / "entitlements.yaml")
@@ -256,6 +264,55 @@ def eval_secret(block: dict) -> dict:
     return out
 
 
+def _independent_hash(text: str) -> str:
+    """grounded-hash/1 re-implemented from docs/hash-spec.md, deliberately
+    NOT imported from the server, so the eval can catch the server drifting."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    norm = "\n".join(line.rstrip() for line in lines).rstrip("\n")
+    return "sha256:" + hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+
+def eval_provenance(block: dict) -> dict:
+    today = block["today"]
+    if isinstance(today, str):
+        today = dt.date.fromisoformat(today)
+    max_age = int(block["max_age_days"])
+    out = {"n": 0, "pass": 0, "fail": 0, "hash_mismatch": 0, "review_wrong": 0,
+           "owner_wrong": 0, "statuses": {}, "failures": []}
+    for case in block["reads"]:
+        prof, path = case.get("profile", "staff"), case["path"]
+        idx = _index(prof)
+        out["n"] += 1
+        note = idx.get_note(path)
+        if note is None:
+            out["fail"] += 1
+            out["failures"].append(f"  NOT-READABLE [{prof}] {path}")
+            continue
+        ok = True
+        raw = (VAULT / path).read_text(encoding="utf-8")
+        bad_sections = [s.citation_id for s in note.sections
+                        if s.hash != _independent_hash(s.text)]
+        if note.content_hash != _independent_hash(raw) or bad_sections:
+            ok = False
+            out["hash_mismatch"] += 1
+            out["failures"].append(
+                f"  HASH-MISMATCH [{prof}] {path} {bad_sections[:2] or '(note)'}")
+        status = review_status(note.last_verified, today, max_age)["status"]
+        out["statuses"][status] = out["statuses"].get(status, 0) + 1
+        if status != case["review"]:
+            ok = False
+            out["review_wrong"] += 1
+            out["failures"].append(
+                f"  REVIEW-WRONG [{prof}] {path} -> {status} (expected {case['review']})")
+        if note.owner != case["owner"]:
+            ok = False
+            out["owner_wrong"] += 1
+            out["failures"].append(
+                f"  OWNER-WRONG [{prof}] {path} -> {note.owner!r} (expected {case['owner']!r})")
+        out["pass" if ok else "fail"] += 1
+    return out
+
+
 # -- scorecard ---------------------------------------------------------------
 
 def _detail(name: str, s: dict) -> str:
@@ -275,6 +332,10 @@ def _detail(name: str, s: dict) -> str:
         return f"leaks {s['leaks']} (must be 0)   [{', '.join(s['profiles'])}]"
     if name == "secret":
         return f"violations {s['violations']} (must be 0)   [{', '.join(s['profiles'])}]"
+    if name == "provenance":
+        mix = ", ".join(f"{k} {v}" for k, v in sorted(s["statuses"].items()))
+        return (f"hash-mismatch {s['hash_mismatch']} (must be 0)  review-wrong "
+                f"{s['review_wrong']} (must be 0)  owner-wrong {s['owner_wrong']}   [{mix}]")
     return ""
 
 
@@ -323,6 +384,7 @@ def main() -> int:
             "superseded": eval_superseded(golden["superseded"]),
             "denied": eval_denied(golden["denied"]),
             "secret": eval_secret(golden["secret"]),
+            "provenance": eval_provenance(golden["provenance"]),
         },
     }
     print_scorecard(results)

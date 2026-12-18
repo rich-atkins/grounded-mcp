@@ -1,6 +1,8 @@
 ---
 title: Careers at ACME
 tags: [general, hiring]
+owner: Dana Lee
+last_verified: "2026-06-21"
 ---
 
 # Careers

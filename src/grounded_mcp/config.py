@@ -14,6 +14,8 @@
 | GROUNDED_PORT            | 8000                        | http mode bind port |
 | GROUNDED_ISSUER_URL      | http://127.0.0.1:<port>     | OAuth metadata issuer (AuthSettings) |
 | GROUNDED_SERVER_URL      | http://127.0.0.1:<port>/mcp | OAuth resource_server_url (AuthSettings) |
+| GROUNDED_REVIEW_DAYS     | 180                         | a note verified longer ago than this is "due" (v0.4) |
+| GROUNDED_TODAY           | (system date)               | fixed ISO date for review status: demos and evals only (v0.4) |
 
 The private-instance boundary lives here: pointing GROUNDED_VAULT at a real
 vault is pure local configuration — nothing about that vault enters this repo.
@@ -26,6 +28,7 @@ GROUNDED_PROFILE is ignored for tool calls — identity is not a client claim.
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +50,11 @@ class Config:
     port: int = 8000
     issuer_url: str = ""
     server_url: str = ""
+    review_days: int = 180
+    today_override: dt.date | None = None
+
+    def today(self) -> dt.date:
+        return self.today_override or dt.date.today()
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -84,4 +92,27 @@ class Config:
             port=port,
             issuer_url=os.environ.get("GROUNDED_ISSUER_URL", f"http://127.0.0.1:{port}"),
             server_url=os.environ.get("GROUNDED_SERVER_URL", f"http://127.0.0.1:{port}/mcp"),
+            review_days=_positive_int("GROUNDED_REVIEW_DAYS", 180),
+            today_override=_iso_date("GROUNDED_TODAY"),
         )
+
+
+def _positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if not raw.strip().isdigit() or int(raw) < 1:
+        # A silently ignored setting would report notes as current that the
+        # operator meant to flag: refuse to start instead.
+        raise ValueError(f"{name} must be a positive whole number of days, got {raw!r}")
+    return int(raw)
+
+
+def _iso_date(name: str) -> dt.date | None:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return dt.date.fromisoformat(raw.strip())
+    except ValueError:
+        raise ValueError(f"{name} must be an ISO date (YYYY-MM-DD), got {raw!r}") from None

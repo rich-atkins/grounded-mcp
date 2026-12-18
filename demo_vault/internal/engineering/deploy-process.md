@@ -1,6 +1,8 @@
 ---
 title: Deploy Process
 tags: [engineering, process]
+owner: Priya Shah
+last_verified: 2026-11-02
 ---
 
 # Deploy Process

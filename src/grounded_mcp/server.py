@@ -9,6 +9,12 @@ Design invariants:
   * superseded notes (frontmatter ``superseded_by``) are never searchable and
     are read back flagged — "no longer true" is a distinct failure mode from
     "no answer" and "no access", and the eval suite counts it separately (v0.3)
+  * every read carries provenance (v0.4): a grounded-hash/1 content hash for
+    the note and for each section, the named owner, and a review status
+    (current / due / unknown) from ``last_verified``. Unknown is never
+    reported as current. The hash lets a writer elsewhere (grounded-brain)
+    prove the document has not moved since it was read; this server still
+    writes nothing
 
 v0.2 adds HTTP mode with per-client entitlements: over streamable HTTP each
 request's profile is resolved from its VERIFIED bearer token (an unknown token
@@ -18,18 +24,27 @@ same user and GROUNDED_PROFILE applies — the v0.1 boundary, still honestly hel
 
 from __future__ import annotations
 
+import datetime as dt
 import threading
 
 from mcp.server import MCPServer
 
 from .config import Config
 from .index import VaultIndex
+from .provenance import HASH_SPEC, review_status
 from .vault import resolve_citation, slugify
 
 _NOT_AVAILABLE = {
     "found": False,
     "reason": "note not available (it does not exist, or is outside your entitlements)",
 }
+
+
+def _plain(value):
+    """YAML turns unquoted ISO dates into date objects; tool output stays JSON."""
+    if isinstance(value, (dt.date, dt.datetime)):
+        return value.isoformat()
+    return value
 
 
 class _Indexes:
@@ -111,7 +126,9 @@ def build_server(config: Config | None = None) -> MCPServer:
             "so rather than guessing. Some content may be outside your entitlements; "
             "absence of a note is not evidence it doesn't exist. Superseded notes "
             "are never returned by search; if read_note says superseded=true, read "
-            "the successor and do not cite the stale one as current."
+            "the successor and do not cite the stale one as current. Reads carry "
+            "a content hash, an owner and a review status: treat review=due or "
+            "unknown as a reason to check the claim, not as a fact."
         ),
         **server_kwargs,
     )
@@ -119,12 +136,16 @@ def build_server(config: Config | None = None) -> MCPServer:
     def _index() -> VaultIndex:
         return indexes.for_profile(_request_profile(cfg, token_map))
 
+    def _review(note) -> dict:
+        return review_status(note.last_verified, cfg.today(), cfg.review_days)
+
     @mcp.tool()
     def search(query: str, k: int = 5) -> dict:
         """Search the vault (BM25). Returns cited hits, or an explicit abstention
         when nothing clears the relevance threshold."""
-        result = _index().search(query, k=k, min_score=cfg.min_score,
-                                 min_coverage=cfg.min_coverage)
+        idx = _index()
+        result = idx.search(query, k=k, min_score=cfg.min_score,
+                            min_coverage=cfg.min_coverage)
         if result.abstained:
             return {
                 "abstained": True,
@@ -132,6 +153,11 @@ def build_server(config: Config | None = None) -> MCPServer:
                 "threshold": result.threshold,
                 "hits": [],
             }
+
+        def review_of(path: str) -> str:
+            note = idx.get_note(path)
+            return _review(note)["status"] if note is not None else "unknown"
+
         return {
             "abstained": False,
             "hits": [
@@ -143,6 +169,7 @@ def build_server(config: Config | None = None) -> MCPServer:
                     "coverage": round(h.coverage, 2),
                     "snippet": h.snippet,
                     "lines": [h.start_line, h.end_line],
+                    "review": review_of(h.note_path),
                 }
                 for h in result.hits
             ],
@@ -166,7 +193,14 @@ def build_server(config: Config | None = None) -> MCPServer:
             "path": note.path,
             "title": note.title,
             "tags": note.tags,
-            "frontmatter": {k: v for k, v in note.frontmatter.items() if k != "tags"},
+            "frontmatter": {k: _plain(v) for k, v in note.frontmatter.items() if k != "tags"},
+            # Provenance (v0.4): what exactly you read, who answers for it,
+            # and how long since anyone checked it.
+            "hash": note.content_hash,
+            "hash_spec": HASH_SPEC,
+            "owner": note.owner,
+            "last_verified": note.last_verified.isoformat() if note.last_verified else None,
+            "review": _review(note),
         }
         if note.superseded:
             # Reachable by path on purpose, never by search. Say so loudly:
@@ -181,6 +215,7 @@ def build_server(config: Config | None = None) -> MCPServer:
                 "citation_id": s.citation_id,
                 "heading": s.heading or None,
                 "lines": [s.start_line, s.end_line],
+                "hash": s.hash,
                 "text": s.text,
             }
             for s in sections

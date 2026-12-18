@@ -1,0 +1,75 @@
+{
+  "spec": "grounded-hash/1",
+  "text_vectors": [
+    {
+      "name": "plain",
+      "input": "hello",
+      "normalised": "hello",
+      "hash": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    },
+    {
+      "name": "crlf_and_final_newline",
+      "input": "hello\r\nworld\r\n",
+      "normalised": "hello\nworld",
+      "hash": "sha256:26c60a61d01db5836ca70fefd44a6a016620413c8ef5f259a6c5612d4f79d3b8"
+    },
+    {
+      "name": "lf_equivalent_of_crlf",
+      "input": "hello\nworld",
+      "normalised": "hello\nworld",
+      "hash": "sha256:26c60a61d01db5836ca70fefd44a6a016620413c8ef5f259a6c5612d4f79d3b8"
+    },
+    {
+      "name": "trailing_whitespace_and_blank_lines",
+      "input": "a  \nb\t\n\n\n",
+      "normalised": "a\nb",
+      "hash": "sha256:7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78"
+    },
+    {
+      "name": "lone_cr",
+      "input": "line\rold-mac",
+      "normalised": "line\nold-mac",
+      "hash": "sha256:d146cc34af25a3698aa0ac10169ccf4456b3afc056bcd942e9a245a4b94bfe73"
+    },
+    {
+      "name": "leading_blank_lines_kept",
+      "input": "\n\nx",
+      "normalised": "\n\nx",
+      "hash": "sha256:5a3e1aab82a935c2959797587a331e1ed416c07a305cf97dcea255f22ceb6efe"
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "normalised": "",
+      "hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "unicode",
+      "input": "Zürich, café, naïve\n",
+      "normalised": "Zürich, café, naïve",
+      "hash": "sha256:2020581b6eb53b2749b688009cbdee47f945c4badefd86a50e6bb08a72fa1ebc"
+    }
+  ],
+  "document_vector": {
+    "path": "runbook.md",
+    "input": "---\ntitle: Runbook\nowner: Priya Shah\n---\nIntro line.\n\n# Runbook\n\nStep one.  \n\n## Rollback\r\n\r\nRun the revert job.\n",
+    "note_hash": "sha256:7b5697cfc41bf229fdc9be5a6f1fefaa10b9a88d2b02f527d7b6da19a62e755d",
+    "sections": [
+      {
+        "citation_id": "runbook.md",
+        "text": "Intro line.",
+        "hash": "sha256:65708da2514d2f1c264777f6f85f99911132682d3768a09eb43b9a6205fff50a"
+      },
+      {
+        "citation_id": "runbook.md#runbook",
+        "text": "# Runbook\n\nStep one.  ",
+        "hash": "sha256:7543715163374c0142def8ba4f1bfab3ba831d959377aa0daacbefe599d8fcba"
+      },
+      {
+        "citation_id": "runbook.md#rollback",
+        "text": "## Rollback\n\nRun the revert job.",
+        "hash": "sha256:902fa9b32076e56ed633a7ad8e7c2fbc63720bec55fb5e65f6fbc9a8845cf2f6"
+      }
+    ]
+  }
+}

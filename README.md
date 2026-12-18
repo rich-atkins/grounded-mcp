@@ -5,7 +5,7 @@
 ![grounded-mcp demo: cited search, structural abstention, index-level entitlements, and the eval gate going red when weakened](docs/demo.gif)
 
 Plenty of servers expose your notes over the [Model Context Protocol](https://modelcontextprotocol.io).
-Before you point an agent at a knowledge store, though, you need answers to four questions most of
+Before you point an agent at a knowledge store, though, you need answers to five questions most of
 them skip:
 
 1. **Can I trust what it returns?** Every content-bearing response carries a stable
@@ -19,6 +19,12 @@ them skip:
 4. **Is it still true?** A note marked `superseded_by: <path>` is **never searchable** and is
    read back flagged with its successor. "No longer true" is a different failure from "no
    answer" and "no access", and the suite counts it separately (v0.3).
+5. **Exactly which version did I read, who answers for it, and when was it last checked?**
+   Every read carries a **content hash** (for the note and for each section), the note's named
+   **owner**, and a **review status** from `last_verified`: `current`, `due` or `unknown`.
+   Unknown is never reported as current (v0.4). The hash is what lets a separate writer,
+   [grounded-brain](https://github.com/rich-atkins/grounded-brain), refuse a write made
+   against a version you didn't read.
 
 And none of that is a claim — it's a **CI-gated scorecard** run against the committed demo vault,
 reported **by slice** (each slice is one kind of failure; the case count sits next to pass/fail
@@ -31,6 +37,7 @@ unsupported   10    10     0   abstention 1.00  false-answer 0
 superseded    16    16     0   stale-cited 0 (must be 0)  current-hit 12/12  history-readable 4/4
 denied        24    24     0   leaks 0 (must be 0)
 secret         6     6     0   violations 0 (must be 0)
+provenance     7     7     0   hash-mismatch 0 (must be 0)  review-wrong 0 (must be 0)  owner-wrong 0
 EVAL GATE: PASS
 ```
 
@@ -70,8 +77,8 @@ GROUNDED_VAULT=~/notes GROUNDED_PROFILE=default grounded-mcp
 
 | Tool | What it does |
 |---|---|
-| `search(query, k)` | BM25 over titles/headings/tags/body. Cited hits — or an explicit abstention with the scores that failed the bar. |
-| `read_note(citation, section_only)` | A note or single section by citation id; every block carries its own citation anchor. A superseded note comes back with `superseded: true`, `superseded_by` and a warning. |
+| `search(query, k)` | BM25 over titles/headings/tags/body. Cited hits, each with its note's review status — or an explicit abstention with the scores that failed the bar. |
+| `read_note(citation, section_only)` | A note or single section by citation id; every block carries its own citation anchor and section hash. Also returns the note's `hash`, `owner`, `last_verified` and `review` status (v0.4). A superseded note comes back with `superseded: true`, `superseded_by` and a warning. |
 | `backlinks(path)` | Wikilink graph: what links here, within your entitlements. |
 | `browse(prefix, tag, include_superseded)` | List visible *current* notes by folder/tag; superseded ones only on request, each with its successor path. |
 
@@ -91,6 +98,8 @@ feature, not a missing feature.
 | `GROUNDED_TRANSPORT` | `stdio` | `stdio` \| `http` (v0.2) |
 | `GROUNDED_TOKENS` | — | REQUIRED in http mode: yaml token map (sha256 → client/profile) |
 | `GROUNDED_HOST` / `GROUNDED_PORT` | `127.0.0.1` / `8000` | http bind address |
+| `GROUNDED_REVIEW_DAYS` | `180` | a note verified longer ago than this is `due` (v0.4) |
+| `GROUNDED_TODAY` | system date | fixed ISO date for review status, for demos and evals (v0.4) |
 
 Entitlements (`deny` wins, then `allow`, then default-deny):
 
@@ -138,6 +147,49 @@ true, and no relevance signal can see that. The v0.2 scorecard reported the dama
 ranking regression in retrieval and named the wrong cause. v0.3 gives "no longer true" its
 own slice, with a hard zero.
 
+## Provenance on every read (v0.4)
+
+Add two keys to a note's frontmatter:
+
+```yaml
+---
+title: Incident Runbook
+owner: Tom Okafor          # a named person, not a team
+last_verified: 2026-03-02  # when someone last checked it was still true
+---
+```
+
+and every read of it carries them, plus a content hash (shown with `GROUNDED_TODAY=2026-12-18`):
+
+```json
+{"hash": "sha256:…", "hash_spec": "grounded-hash/1", "owner": "Tom Okafor",
+ "last_verified": "2026-03-02",
+ "review": {"status": "due", "age_days": 291, "max_age_days": 180}}
+```
+
+Each section in a read carries its own hash too. Search hits carry the review status of the
+note they come from, so an agent can see that an answer rests on a page nobody has checked
+this year before it quotes it.
+
+Three design choices, each covered by the `provenance` eval slice:
+
+- **Unknown is not current.** A note with no `last_verified`, an unparseable one, or one in
+  the future is `unknown`, never silently fresh.
+- **The hash ignores cosmetics.** Line endings and trailing whitespace are normalised away,
+  so a re-saved file doesn't look edited. Any real edit, frontmatter included, changes the
+  note hash; a frontmatter-only edit leaves section hashes alone. The algorithm is
+  [`grounded-hash/1`](docs/hash-spec.md), with shared test vectors in
+  `tests/hash_vectors.json`.
+- **The eval doesn't trust the server's hashing.** It recomputes every hash from the spec
+  with its own code, so a drift in the server fails the gate (hard zero), and a test
+  sabotages both the hashing and the review logic to prove the slice can go red.
+
+Why a read-only server returns a hash at all: a shared knowledge base with several writers
+needs **hash-checked writes**. Read, keep the hash, send it back with your change, and have
+the change refused if the document moved in between. This server stays read-only, so that
+write path lives in a sibling project, [grounded-brain](https://github.com/rich-atkins/grounded-brain),
+which uses the same hash spec: a hash read here is a valid `base_hash` there.
+
 ## HTTP mode (v0.2): real per-client entitlements
 
 ```bash
@@ -164,8 +216,12 @@ and the leakage probe runs as a real client.
 - **Supersession is declared, not detected.** The server trusts `superseded_by` in frontmatter;
   it does not guess that two similar notes are versions of each other. A stale note nobody
   marked is still served — the eval slice exists so you can measure how many you have.
+- **A hash is not a lock.** It lets a *writer* detect that a document changed since it was
+  read. This server writes nothing; the atomic check-and-write lives in grounded-brain.
+- **Review status is declared, not detected.** The server trusts `last_verified`; it cannot
+  tell whether the person who set it actually checked anything.
 - **BM25 is the deliberate v0.1 baseline** — deterministic, dependency-free, measurable. Hybrid
-  semantic retrieval lands in v0.4 *with its eval delta published, per slice, against this baseline*.
+  semantic retrieval lands in v0.5 *with its eval delta published, per slice, against this baseline*.
 
 ## The demo vault
 
@@ -189,7 +245,8 @@ python evals/run_evals.py --write-baseline   # accept current scores after a del
 
 - **v0.2** ✅ shipped — streamable HTTP transport with per-client entitlements.
 - **v0.3** ✅ shipped — supersession (`superseded_by`) enforced at index build, plus the slice-aware scorecard (answerable / unsupported / superseded / denied / secret, n next to pass/fail, false abstention split from misses).
-- **v0.4** — hybrid semantic retrieval, landing only with its eval delta vs the BM25 baseline published *per slice*.
+- **v0.4** ✅ shipped — provenance on every read: content hashes (note and section, `grounded-hash/1`), named owners, review status, and the `provenance` eval slice.
+- **v0.5** — hybrid semantic retrieval, landing only with its eval delta vs the BM25 baseline published *per slice*.
 - Pluggable store backends (the vault interface is small); community adapters welcome.
 
 MIT © Richard Atkins

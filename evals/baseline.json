@@ -68,6 +68,20 @@
         "exec"
       ],
       "failures": []
+    },
+    "provenance": {
+      "n": 7,
+      "pass": 7,
+      "fail": 0,
+      "hash_mismatch": 0,
+      "review_wrong": 0,
+      "owner_wrong": 0,
+      "statuses": {
+        "current": 3,
+        "due": 1,
+        "unknown": 3
+      },
+      "failures": []
     }
   }
 }
