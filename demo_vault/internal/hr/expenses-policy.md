@@ -1,6 +1,8 @@
 ---
 title: Expenses Policy
 tags: [hr, policy]
+owner: Dana Lee
+last_verified: 2026-09-15
 ---
 
 # Expenses Policy

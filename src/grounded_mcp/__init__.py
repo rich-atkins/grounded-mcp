@@ -5,6 +5,9 @@ Three guardrails, all proven by the shipped eval suite:
   * abstention — the server says "not found" rather than serving weak matches
   * entitlements — denied content is never indexed for a principal, so it
     cannot leak through scores, snippets, or rankings
+
+Plus, since v0.3, superseded notes are never retrievable, and since v0.4 every
+read carries provenance: a content hash, a named owner and a review status.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

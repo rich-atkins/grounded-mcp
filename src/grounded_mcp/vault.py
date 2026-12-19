@@ -9,10 +9,13 @@ first heading), plus 1-based line spans for precise quoting.
 from __future__ import annotations
 
 import re
+import datetime as dt
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from .provenance import content_hash, parse_date, parse_owner
 
 WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -37,6 +40,11 @@ class Section:
     text: str               # body text of the span (includes the heading line)
 
     @property
+    def hash(self) -> str:
+        """grounded-hash/1 of this section's text (heading line included)."""
+        return content_hash(self.text)
+
+    @property
     def citation_id(self) -> str:
         if not self.heading:
             return self.note_path
@@ -53,6 +61,9 @@ class Note:
     sections: list[Section] = field(default_factory=list)
     mtime: float = 0.0
     superseded_by: str | None = None   # vault-relative path of the current version, if this note is stale
+    content_hash: str = ""             # grounded-hash/1 of the whole file, frontmatter included (v0.4)
+    owner: str | None = None           # frontmatter ``owner``: a named person, not a team (v0.4)
+    last_verified: dt.date | None = None  # frontmatter ``last_verified`` (v0.4)
 
     @property
     def superseded(self) -> bool:
@@ -101,7 +112,13 @@ def parse_note(vault_root: Path, file_path: Path) -> Note:
     rel = file_path.relative_to(vault_root).as_posix()
     fm, body, offset = _split_frontmatter(raw)
 
-    lines = body.splitlines()
+    # Split on "\n" only (grounded-hash/1). str.splitlines() also breaks on
+    # U+2028, form feed and other separators, which would give section hashes
+    # that grounded-brain, and the spec, don't. read_text() has already turned
+    # CRLF and lone CR into "\n".
+    lines = body.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
     sections: list[Section] = []
     cur_heading, cur_level, cur_start, cur_lines = "", 0, 1, []
 
@@ -147,6 +164,9 @@ def parse_note(vault_root: Path, file_path: Path) -> Note:
         sections=sections,
         mtime=file_path.stat().st_mtime,
         superseded_by=superseded_by,
+        content_hash=content_hash(raw),
+        owner=parse_owner(fm.get("owner")),
+        last_verified=parse_date(fm.get("last_verified")),
     )
 
 
